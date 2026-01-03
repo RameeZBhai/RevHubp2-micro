@@ -4,6 +4,22 @@ server:
 spring:
   application:
     name: notification-service
+  cloud:
+    consul:
+      host: localhost
+      port: 8500
+      discovery:
+    
+        service-name: ${spring.application.name}
+        health-check-path: /actuator/health
+        health-check-interval: 10s
+        instance-id: ${spring.application.name}:${server.port}
+        ip-address: 127.0.0.1
+        prefer-ip-address: true
+        tags:
+          - notifications
+          - alerts
+          - mongodb
   data:
     mongodb:
       uri: mongodb://localhost:27017/revhub_notifications
@@ -14,11 +30,16 @@ spring:
       reconnect.backoff.max.ms: 60000
     listener:
       concurrency: 1
-      auto-startup: false
+      auto-startup: true
     consumer:
       group-id: notification-group
       auto-offset-reset: earliest
       enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "*"
+        spring.json.value.default.type: java.util.Map
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
@@ -33,10 +54,10 @@ management:
   endpoint:
     health:
       show-details: always
-  zipkin:
-    tracing:
-      endpoint: http://localhost:9411/api/v2/spans
-  tracing:
-    enabled: false
-    sampling:
-      probability: 1.0
+
+
+
+
+
+
+

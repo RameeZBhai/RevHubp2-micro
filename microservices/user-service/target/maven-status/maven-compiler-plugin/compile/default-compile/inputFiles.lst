@@ -1,7 +1,10 @@
-C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\controller\RegisterRequest.java
+C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\dto\UserProfile.java
+C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\service\UserService.java
 C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\UserServiceApplication.java
 C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\config\SecurityConfig.java
-C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\controller\UserProfile.java
+C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\dto\RegisterRequest.java
+C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\repository\UserRepository.java
+C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\dto\LoginRequest.java
+C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\entity\User.java
 C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\controller\UserController.java
 C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\exception\GlobalExceptionHandler.java
-C:\Users\ramee\Downloads\RevHubP2Ram\microservices\user-service\src\main\java\com\revhub\user\controller\LoginRequest.java

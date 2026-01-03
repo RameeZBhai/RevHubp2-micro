@@ -20,10 +20,14 @@ public class PostProducer {
         // Only send if actor is not target (don't notify self)
         if (!actor.equals(targetUser)) {
             try {
+                System.out.println("📤 Sending post event: " + message);
                 kafkaTemplate.send(TOPIC, message);
+                System.out.println("✅ Post event sent successfully");
             } catch (Exception e) {
                 System.err.println("Error sending Kafka event: " + e.getMessage());
             }
+        } else {
+            System.out.println("🚫 Skipping self-notification for " + actor);
         }
     }
 }

@@ -20,6 +20,13 @@ spring:
         service-name: ${spring.application.name}
         health-check-path: /actuator/health
         health-check-interval: 10s
+        instance-id: ${spring.application.name}:${server.port}
+        ip-address: 127.0.0.1
+        prefer-ip-address: true
+        tags:
+          - gateway
+          - api
+          - routing
     gateway:
       discovery:
         locator:
@@ -32,49 +39,49 @@ spring:
             fallbackUri: forward:/fallback
       routes:
         - id: auth-service
-          uri: http://localhost:8082
+          uri: lb://auth-service
           predicates:
             - Path=/api/auth/**
           filters:
             - StripPrefix=1
         - id: user-service
-          uri: http://localhost:8089
+          uri: lb://user-service
           predicates:
             - Path=/api/profile/**
           filters:
             - StripPrefix=1
         - id: user-suggestions
-          uri: http://localhost:8089
+          uri: lb://user-service
           predicates:
             - Path=/api/suggestions
           filters:
             - StripPrefix=1
         - id: notification-service
-          uri: http://localhost:8085
+          uri: lb://notification-service
           predicates:
             - Path=/api/notifications/**
           filters:
             - StripPrefix=1
         - id: post-service
-          uri: http://localhost:8083
+          uri: lb://post-service
           predicates:
             - Path=/api/posts/**
           filters:
             - StripPrefix=1
         - id: chat-service
-          uri: http://localhost:8084
+          uri: lb://chat-service
           predicates:
             - Path=/api/chat/**
           filters:
             - StripPrefix=1
         - id: follow-service
-          uri: http://localhost:8086
+          uri: lb://follow-service
           predicates:
             - Path=/api/follow/**
           filters:
             - StripPrefix=1
         - id: search-service
-          uri: http://localhost:8087
+          uri: lb://search-service
           predicates:
             - Path=/api/search/**
           filters:
@@ -88,13 +95,6 @@ management:
   endpoint:
     health:
       show-details: always
-  zipkin:
-    tracing:
-      endpoint: http://localhost:9411/api/v2/spans
-  tracing:
-    enabled: false
-    sampling:
-      probability: 1.0
 
 resilience4j:
   circuitbreaker:

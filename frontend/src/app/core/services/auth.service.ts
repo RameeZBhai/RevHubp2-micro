@@ -62,11 +62,13 @@ export class AuthService {
   }
 
   logout(): Observable<any> {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    localStorage.clear(); // Clear all localStorage
+    this.currentUserSubject.next(null);
     return this.http.post(`${this.apiUrl}/logout`, {}).pipe(
       tap(() => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        this.currentUserSubject.next(null);
+        // Already cleared above
       })
     );
   }

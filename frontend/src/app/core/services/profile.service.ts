@@ -156,4 +156,8 @@ export class ProfileService {
   fetchUsersByUsernames(usernames: string[]): Observable<User[]> {
     return this.http.post<User[]>(`${this.apiUrl}/batch-users`, usernames);
   }
+
+  getSuggestions(): Observable<User[]> {
+    return this.http.get<User[]>(`/api/suggestions`);
+  }
 }

@@ -9,14 +9,21 @@ spring:
       host: localhost
       port: 8500
       discovery:
-        enabled: true
+    
         service-name: ${spring.application.name}
         health-check-path: /actuator/health
         health-check-interval: 10s
+        instance-id: ${spring.application.name}:${server.port}
+        ip-address: 127.0.0.1
+        prefer-ip-address: true
+        tags:
+          - follow
+          - social
+          - mysql
   datasource:
     url: jdbc:mysql://localhost:3306/revhub_follows?createDatabaseIfNotExist=true
     username: root
-    password: 10532
+    password: "10532"
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       connection-timeout: 60000
@@ -28,6 +35,9 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
+    open-in-view: false
+  transaction:
+    default-timeout: 30
   kafka:
     bootstrap-servers: localhost:9092
     consumer:
@@ -47,10 +57,15 @@ management:
   endpoint:
     health:
       show-details: always
-  zipkin:
-    tracing:
-      endpoint: http://localhost:9411/api/v2/spans
-  tracing:
-    enabled: false
-    sampling:
-      probability: 1.0
+
+# Cache Configuration
+cache:
+  caffeine:
+    spec: maximumSize=1000,expireAfterWrite=10m
+
+
+
+
+
+
+

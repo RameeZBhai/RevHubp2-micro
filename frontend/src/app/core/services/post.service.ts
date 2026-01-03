@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, of } from 'rxjs';
+import { Observable, of, Subject } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
 
 export interface Post {
@@ -39,6 +39,7 @@ export interface PageResponse<T> {
 })
 export class PostService {
   private apiUrl = '/api/posts';
+  private commentUpdates$ = new Subject<any>();
 
   constructor(private http: HttpClient) { }
 
@@ -91,7 +92,9 @@ export class PostService {
   }
 
   deleteComment(postId: number, commentId: number): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/${postId}/comments/${commentId}`);
+    return this.http.delete(`${this.apiUrl}/${postId}/comments/${commentId}`, { 
+      responseType: 'text' 
+    });
   }
 
   addReply(postId: number, commentId: number, content: string): Observable<any> {
@@ -103,7 +106,7 @@ export class PostService {
   }
 
   searchPosts(query: string): Observable<Post[]> {
-    return this.http.get<Post[]>(`/api/search/posts?query=${encodeURIComponent(query)}`);
+    return this.http.get<Post[]>(`${this.apiUrl}?search=${encodeURIComponent(query)}`);
   }
 
   updatePost(postId: number, postData: any): Observable<any> {
@@ -112,6 +115,23 @@ export class PostService {
 
   getUserPosts(username: string): Observable<Post[]> {
     return this.http.get<Post[]>(`${this.apiUrl}/user/${username}`);
+  }
+
+  getUserPostsFromSearch(username: string): Observable<Post[]> {
+    return this.searchPosts(username).pipe(
+      map(posts => posts.filter(post => 
+        (typeof post.author === 'string' ? post.author : post.author.username) === username
+      ))
+    );
+  }
+
+  get commentUpdates(): Observable<any> {
+    return this.commentUpdates$.asObservable();
+  }
+
+  broadcastCommentUpdate(postId: string, comment: any) {
+    // For now, just trigger local update - WebSocket will be handled by backend
+    this.commentUpdates$.next({ postId, comment });
   }
 }
 

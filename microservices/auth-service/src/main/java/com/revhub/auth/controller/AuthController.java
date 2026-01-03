@@ -7,9 +7,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import com.revhub.auth.service.EmailService;
+import com.revhub.auth.service.AuthService;
 import com.revhub.auth.entity.User;
-import com.revhub.auth.repository.UserRepository;
 import java.util.Optional;
 
 @RestController
@@ -17,34 +16,23 @@ import java.util.Optional;
 public class AuthController {
 
     @Autowired
-    private EmailService emailService;
-
-    @Autowired
-    private UserRepository userRepository;
+    private AuthService authService;
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
-        System.out.println("=== LOGIN ATTEMPT ===");
-        System.out.println("Username: " + request.getUsername());
-        System.out.println("Password: " + request.getPassword());
-
-        Optional<User> userOpt = userRepository.findByUsername(request.getUsername());
+        Optional<User> userOpt = authService.findByUsername(request.getUsername());
         if (userOpt.isEmpty()) {
-            System.out.println("User not found for username: " + request.getUsername());
             return ResponseEntity.badRequest().body("User not found. Please register first.");
         }
 
         User user = userOpt.get();
-        System.out.println("Stored password: " + user.getPassword());
-        System.out.println("Verified: " + user.isVerified());
-
         if (!user.isVerified()) {
             return ResponseEntity.badRequest().body("Please verify your email first.");
         }
         if (!user.getPassword().equals(request.getPassword())) {
             return ResponseEntity.badRequest().body("Invalid password.");
         }
-        String token = generateJwtToken(user.getUsername());
+        String token = authService.generateJwtToken(user.getUsername());
         return ResponseEntity.ok().body("{" +
                 "\"token\":\"" + token + "\"," +
                 "\"type\":\"Bearer\"," +
@@ -56,23 +44,19 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
-        System.out.println("=== REGISTRATION ATTEMPT ===");
-        System.out.println("Email: " + request.getEmail());
-        System.out.println("Username: " + request.getUsername());
-
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (authService.existsByEmail(request.getEmail())) {
             return ResponseEntity.badRequest().body("Email already exists. Please login instead.");
         }
 
-        if (userRepository.existsByUsername(request.getUsername())) {
+        if (authService.existsByUsername(request.getUsername())) {
             return ResponseEntity.badRequest().body("Username already exists. Please choose another.");
         }
 
         User user = new User(request.getEmail(), request.getUsername(), request.getPassword());
-        userRepository.save(user);
+        authService.saveUser(user);
 
         try {
-            emailService.generateAndSendOTP(request.getEmail());
+            authService.generateAndSendOTP(request.getEmail());
             return ResponseEntity.ok("Registration successful. OTP sent to " + request.getEmail());
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Registration successful but failed to send OTP: " + e.getMessage());
@@ -86,15 +70,9 @@ public class AuthController {
 
     @PostMapping("/verify-otp")
     public ResponseEntity<?> verifyOTP(@Valid @RequestBody VerifyOTPRequest request) {
-        if (emailService.verifyOTP(request.getEmail(), request.getOtp())) {
-            Optional<User> userOpt = userRepository.findByEmail(request.getEmail());
-            if (userOpt.isPresent()) {
-                User user = userOpt.get();
-                user.setVerified(true);
-                userRepository.save(user);
-                return ResponseEntity.ok("Email verified successfully. You can now login.");
-            }
-            return ResponseEntity.badRequest().body("User not found.");
+        if (authService.verifyOTP(request.getEmail(), request.getOtp())) {
+            authService.markUserVerified(request.getEmail());
+            return ResponseEntity.ok("Email verified successfully. You can now login.");
         } else {
             return ResponseEntity.badRequest().body("Invalid or expired OTP");
         }
@@ -103,7 +81,7 @@ public class AuthController {
     @PostMapping("/send-verification")
     public ResponseEntity<?> sendVerification(@RequestParam String email) {
         try {
-            emailService.generateAndSendOTP(email);
+            authService.generateAndSendOTP(email);
             return ResponseEntity.ok("OTP sent to " + email);
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Failed to send OTP: " + e.getMessage());
@@ -112,12 +90,11 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
-        if (!userRepository.existsByEmail(request.getEmail())) {
-            // Don't reveal user existence, but for now strict checking
+        if (!authService.existsByEmail(request.getEmail())) {
             return ResponseEntity.badRequest().body("User with this email does not exist.");
         }
         try {
-            emailService.generateAndSendOTP(request.getEmail());
+            authService.generateAndSendOTP(request.getEmail());
             return ResponseEntity.ok("OTP sent to " + request.getEmail());
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Failed to send OTP: " + e.getMessage());
@@ -126,15 +103,9 @@ public class AuthController {
 
     @PostMapping("/reset-password")
     public ResponseEntity<?> resetPassword(@RequestBody ResetPasswordRequest request) {
-        if (emailService.verifyOTP(request.getEmail(), request.getOtp())) {
-            Optional<User> userOpt = userRepository.findByEmail(request.getEmail());
-            if (userOpt.isPresent()) {
-                User user = userOpt.get();
-                user.setPassword(request.getNewPassword()); // In real app, hash this!
-                userRepository.save(user);
-                return ResponseEntity.ok("Password reset successfully. You can now login.");
-            }
-            return ResponseEntity.badRequest().body("User not found.");
+        if (authService.verifyOTP(request.getEmail(), request.getOtp())) {
+            authService.resetPassword(request.getEmail(), request.getNewPassword());
+            return ResponseEntity.ok("Password reset successfully. You can now login.");
         } else {
             return ResponseEntity.badRequest().body("Invalid or expired OTP");
         }
@@ -142,17 +113,8 @@ public class AuthController {
 
     @DeleteMapping("/clear-data")
     public ResponseEntity<?> clearAllData() {
-        userRepository.deleteAll();
-        emailService.clearOTPs();
+        authService.clearAllData();
         return ResponseEntity.ok("All data cleared successfully");
-    }
-
-    private String generateJwtToken(String username) {
-        long expirationTime = System.currentTimeMillis() + 86400000; // 24 hours
-        return "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
-               java.util.Base64.getEncoder().encodeToString(
-                   ("{\"sub\":\"" + username + "\",\"exp\":" + expirationTime + "}").getBytes()
-               ) + ".signature";
     }
 }
 

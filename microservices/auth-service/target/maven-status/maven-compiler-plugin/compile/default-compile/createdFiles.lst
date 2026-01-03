@@ -4,6 +4,7 @@ com\revhub\auth\controller\AuthController.class
 com\revhub\auth\controller\ForgotPasswordRequest.class
 com\revhub\auth\entity\User.class
 com\revhub\auth\exception\GlobalExceptionHandler.class
+com\revhub\auth\service\AuthService.class
 com\revhub\auth\service\EmailService.class
 com\revhub\auth\controller\LoginRequest.class
 com\revhub\auth\AuthServiceApplication.class

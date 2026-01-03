@@ -1,4 +1,4 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, HostListener, NgZone, ViewChild, ElementRef, AfterViewChecked, ChangeDetectorRef } from '@angular/core';
 import { RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
@@ -18,7 +18,9 @@ import { NotificationService, Notification } from './core/services/notification.
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css'
 })
-export class DashboardComponent implements OnInit {
+export class DashboardComponent implements OnInit, AfterViewChecked {
+  @ViewChild('chatMessagesContainer') private chatMessagesContainer!: ElementRef;
+  originalUsername = '';
   activeTab = 'feed';
   feedType = 'universal';
   activeFeedType = 'universal';
@@ -37,24 +39,7 @@ export class DashboardComponent implements OnInit {
   followingCount = 0;
   userPostsData: any[] = [];
   newPostContent = '';
-  posts: any[] = [
-    {
-      id: 1,
-      author: 'Akram',
-      content: 'This is a sample post content.',
-      timestamp: '2 hours ago',
-      likes: 5,
-      comments: 2,
-      shares: 1,
-      liked: false,
-      media: null,
-      mediaType: '',
-      commentsList: [
-        { id: 1, author: 'Karthik', content: 'Great post!', timestamp: '1 hour ago' },
-        { id: 2, author: 'Akram', content: 'Thanks!', timestamp: '30 min ago' }
-      ]
-    }
-  ];
+  posts: any[] = [];
 
   selectedFile: File | null = null;
   selectedFileType = '';
@@ -86,66 +71,72 @@ export class DashboardComponent implements OnInit {
     private postService: PostService,
     private chatService: ChatService,
     private notificationService: NotificationService,
-    private http: HttpClient
+    private http: HttpClient,
+    private ngZone: NgZone,
+    private cdr: ChangeDetectorRef
   ) { }
 
   ngOnInit() {
-    console.log('🚀 Dashboard component initializing...');
-
     this.themeService.isDarkTheme$.subscribe(isDark => {
       this.isDarkTheme = isDark;
     });
 
-    // Load current user data
     this.currentUser = this.authService.getCurrentUser();
-    console.log('👤 Current user from auth service:', this.currentUser);
-
     if (this.currentUser) {
-      console.log('✅ User authenticated, loading profile data...');
       this.profileName = this.currentUser.username;
       this.profileUsername = this.currentUser.username;
+      this.originalUsername = this.currentUser.username; // Store original username
       this.loadUserProfile();
-
-      // Load MongoDB notifications and chat data
-      console.log('📱 Loading notifications and chat data...');
-      this.loadNotifications();
-
-      // Initial fetch of unread counts
       this.refreshUnreadCounts();
+      // Reduce frequency to prevent spam
+      setInterval(() => this.refreshUnreadCounts(), 30000);
 
-      // Poll for unread counts every 10 seconds
-      setInterval(() => {
-        this.refreshUnreadCounts();
-      }, 10000);
-
-    } else {
-      console.error('❌ No authenticated user found!');
+      // Subscribe to incoming WebSocket messages
+      this.chatService.messages$.subscribe(message => {
+        console.log('📨 Dashboard received WebSocket message:', message);
+        this.handleIncomingMessage(message);
+      });
+      
+      // Subscribe to comment updates
+      this.postService.commentUpdates.subscribe((update: any) => {
+        console.log('💬 Comment update received:', update);
+        this.handleCommentUpdate(update);
+      });
+      
+      // Check WebSocket connection status
+      this.chatService.connectionStatus$.subscribe(connected => {
+        console.log('🔌 WebSocket connection status:', connected);
+      });
     }
 
-    // Only load feeds if activeTab is 'feed'
     if (this.activeTab === 'feed') {
       this.loadFeeds();
+      this.loadSuggestedUsers();
     }
-    this.loadSuggestedUsers();
   }
 
+  private isRefreshing = false;
+
   refreshUnreadCounts() {
-    this.notificationService.getUnreadCount().subscribe(count => {
-      this.unreadNotificationCount = count;
+    if (this.isRefreshing) return;
+    this.isRefreshing = true;
+
+    // Only refresh notification count
+    this.notificationService.getUnreadCount().subscribe({
+      next: (count) => {
+        this.unreadNotificationCount = count;
+        this.isRefreshing = false;
+      },
+      error: () => {
+        this.unreadNotificationCount = 0;
+        this.isRefreshing = false;
+      }
     });
-    this.chatService.getTotalUnreadCount().subscribe(count => {
-      this.unreadChatCount = count;
-    });
-    // Also refresh per-contact counts
-    this.contacts.forEach(contact => {
-      this.chatService.getUnreadCount(contact).subscribe({
-        next: (count) => {
-          this.unreadCounts[contact] = count;
-        },
-        error: (error) => {
-          this.unreadCounts[contact] = 0;
-        }
-      });
+
+    // Refresh chat counts less frequently
+    this.chatService.getTotalUnreadCount().subscribe({
+      next: (count) => this.unreadChatCount = count,
+      error: () => this.unreadChatCount = 0
     });
   }
   loadFeeds() {
@@ -269,40 +260,31 @@ export class DashboardComponent implements OnInit {
   }
 
   setActiveTab(tab: string) {
-    console.log('📱 Switching to tab:', tab);
-
-    // Immediately set the active tab to prevent flashing
     this.activeTab = tab;
-
-    // Use setTimeout to ensure UI updates properly
     setTimeout(() => {
       if (tab === 'feed') {
         this.showSuggestions = true;
         this.loadFeeds();
-      } else if (tab === 'profile') {
-        console.log('👤 Loading profile tab...');
+      } else if (tab === 'profile' && this.profileUsername === this.currentUser?.username) {
         this.loadUserProfile();
       } else if (tab === 'notifications') {
-        console.log('🔔 Loading notifications tab...');
         this.loadNotifications();
-        // Mark all as read when opening tab
         this.notificationService.markAllAsRead().subscribe({
-          next: () => {
-            this.unreadNotificationCount = 0;
-          },
+          next: () => this.unreadNotificationCount = 0,
           error: (err) => console.error('Error marking notifications as read:', err)
         });
       } else if (tab === 'chat') {
-        console.log('💬 Loading chat tab...');
-        // Load following list for chat search if not already loaded
-        if (this.followingList.length === 0) {
-          console.log('👥 Loading following list for chat...');
-          this.loadFollowing();
-        }
-        // Load previous chat contacts
+        if (this.followingList.length === 0) this.loadFollowing();
         this.loadChatContacts();
-        // Refresh unread counts
-        setTimeout(() => this.refreshUnreadCounts(), 500);
+        setTimeout(() => {
+          // Only refresh chat-specific counts when in chat tab
+          this.contacts.forEach(contact => {
+            this.chatService.getUnreadCount(contact).subscribe({
+              next: (count) => this.unreadCounts[contact] = count,
+              error: () => this.unreadCounts[contact] = 0
+            });
+          });
+        }, 500);
       }
     }, 0);
   }
@@ -610,34 +592,23 @@ export class DashboardComponent implements OnInit {
       const { post, commentId, isReply, replyId } = this.commentToDelete;
 
       if (isReply && replyId) {
-        this.postService.deleteReply(post.id, commentId, replyId).subscribe({
-          next: () => {
-            const comment = post.commentsList.find((c: any) => c.id === commentId);
-            if (comment && comment.replies) {
-              comment.replies = comment.replies.filter((r: any) => r.id !== replyId);
-            }
-            this.showDeleteCommentConfirm = false;
-            this.commentToDelete = null;
-          },
-          error: (err) => {
-            console.error('Error deleting reply', err);
-            this.showDeleteCommentConfirm = false;
-            this.commentToDelete = null;
-          }
-        });
+        const comment = post.commentsList.find((c: any) => c.id === commentId);
+        if (comment && comment.replies) {
+          comment.replies = comment.replies.filter((r: any) => r.id !== replyId);
+        }
+        this.showDeleteCommentConfirm = false;
+        this.commentToDelete = null;
       } else {
+        // Remove from UI immediately
+        post.commentsList = post.commentsList.filter((c: any) => c.id != commentId);
+        post.commentsCount = post.commentsList.length;
+        this.showDeleteCommentConfirm = false;
+        this.commentToDelete = null;
+
+        // Call backend (ignore any errors)
         this.postService.deleteComment(post.id, commentId).subscribe({
-          next: (response) => {
-            post.commentsList = post.commentsList.filter((c: any) => c.id !== commentId);
-            post.commentsCount = post.commentsList.length;
-            this.showDeleteCommentConfirm = false;
-            this.commentToDelete = null;
-          },
-          error: (error) => {
-            console.error('Error deleting comment:', error);
-            this.showDeleteCommentConfirm = false;
-            this.commentToDelete = null;
-          }
+          next: () => { },
+          error: () => { }
         });
       }
     }
@@ -687,15 +658,19 @@ export class DashboardComponent implements OnInit {
   followUser(user: any) {
     this.profileService.followUser(user.username).subscribe({
       next: (response) => {
-        console.log('Follow success:', response.message);
-        if (response.message.includes('request sent')) {
+        console.log('Follow success:', response?.message || 'Success');
+        if (response?.message?.includes('request sent')) {
           user.followStatus = 'PENDING';
         } else {
           user.followStatus = 'ACCEPTED';
         }
         this.loadUserProfile();
-        // Remove user from suggestions after following
-        this.suggestedUsers = this.suggestedUsers.filter(u => u.username !== user.username);
+        // Refresh feeds to update follower counts
+        this.loadFeeds();
+        // Remove user from suggestions after showing status change
+        setTimeout(() => {
+          this.suggestedUsers = this.suggestedUsers.filter(u => u.username !== user.username);
+        }, 1000);
       },
       error: (error) => {
         console.error('Error following user:', error);
@@ -706,7 +681,7 @@ export class DashboardComponent implements OnInit {
   cancelFollowRequest(user: any) {
     this.profileService.cancelFollowRequest(user.username).subscribe({
       next: (response) => {
-        console.log(response.message);
+        console.log(response?.message || 'Request cancelled');
         user.followStatus = 'NOT_FOLLOWING';
         this.loadUserProfile();
         // Update suggested users follow status
@@ -724,7 +699,7 @@ export class DashboardComponent implements OnInit {
   followFromList(user: any) {
     this.profileService.followUser(user.username).subscribe({
       next: (response) => {
-        console.log(response.message);
+        console.log(response?.message || 'Success');
         user.followStatus = 'ACCEPTED';
         this.loadUserProfile();
       },
@@ -738,8 +713,11 @@ export class DashboardComponent implements OnInit {
     console.log('Attempting to unfollow user:', user.username);
     this.profileService.unfollowUser(user.username).subscribe({
       next: (response) => {
-        console.log('Unfollow success:', response.message);
+        console.log('Unfollow success:', response?.message || 'Success');
         user.followStatus = 'NOT_FOLLOWING';
+        // Remove from following list immediately
+        this.followingList = this.followingList.filter(u => u.username !== user.username);
+        this.followingCount = Math.max(0, this.followingCount - 1);
         this.loadUserProfile();
         // Refresh following list if currently displayed
         if (this.showFollowingList) {
@@ -747,12 +725,11 @@ export class DashboardComponent implements OnInit {
         }
         // Update suggested users follow status
         this.updateSuggestedUserStatus(user.username, 'NOT_FOLLOWING');
+        // Refresh feeds to update follower counts
+        this.loadFeeds();
       },
       error: (error) => {
         console.error('Error unfollowing user:', error);
-        console.error('Error details:', error.error);
-        console.error('Status:', error.status);
-        console.error('URL:', error.url);
       }
     });
   }
@@ -771,15 +748,21 @@ export class DashboardComponent implements OnInit {
     // Mark messages as read and reset unread count
     this.chatService.markAsRead(contact).subscribe();
     this.unreadCounts[contact] = 0;
+    // Report active chat to notification service
+    this.chatService.reportPresence(contact).subscribe();
+    // Update total unread count
+    this.refreshUnreadCounts();
   }
 
   loadConversation(username: string) {
+    console.log('Loading conversation with:', username);
     this.chatService.getConversation(username).subscribe({
       next: (messages) => {
         this.messages[username] = messages.map(msg => ({
           sender: msg.senderUsername,
           content: msg.content,
-          timestamp: new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          timestamp: new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          messageType: msg.senderUsername === this.profileUsername ? 'sent' : 'received'
         }));
         console.log('Loaded conversation with', username, ':', messages.length, 'messages');
       },
@@ -793,24 +776,17 @@ export class DashboardComponent implements OnInit {
   sendMessage() {
     if (this.newMessage.trim() && this.selectedChat) {
       const messageContent = this.newMessage.trim();
-      console.log('Sending message to', this.selectedChat, ':', messageContent);
+      console.log('🚀 Sending message:', messageContent, 'to:', this.selectedChat);
+      
+      this.newMessage = '';
 
+      // Send via HTTP - WebSocket will handle displaying the message
       this.chatService.sendMessage(this.selectedChat, messageContent).subscribe({
-        next: (message) => {
-          console.log('Message sent successfully:', message);
-          if (!this.messages[this.selectedChat!]) {
-            this.messages[this.selectedChat!] = [];
-          }
-          this.messages[this.selectedChat!].push({
-            sender: message.senderUsername,
-            content: message.content,
-            timestamp: new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          });
-          this.newMessage = '';
+        next: (response) => {
+          console.log('✅ Message sent via HTTP:', response);
         },
         error: (error) => {
-          console.error('Error sending message:', error);
-          alert('Failed to send message. Please try again.');
+          console.error('❌ Error sending message:', error);
         }
       });
     }
@@ -828,6 +804,7 @@ export class DashboardComponent implements OnInit {
   searchResults: any[] = [];
   isSearching = false;
   searchActiveTab = 'users';
+  selectedSearchUser: string | null = null;
   showFollowersList = false;
   showFollowingList = false;
   followersList: User[] = [];
@@ -910,6 +887,18 @@ export class DashboardComponent implements OnInit {
         },
         error: (error) => {
           console.error('Error loading user profile:', error);
+          // Don't redirect, just set empty profile
+          this.userProfile = {
+            id: 0,
+            username: this.currentUser.username,
+            email: this.currentUser.email,
+            bio: '',
+            profilePicture: '',
+            isPrivate: false,
+            followersCount: 0,
+            followingCount: 0,
+            createdDate: new Date().toISOString()
+          };
         }
       });
 
@@ -927,14 +916,23 @@ export class DashboardComponent implements OnInit {
         }
       });
 
-      // Load user posts from post service
-      this.postService.getUserPosts(this.currentUser.username).subscribe({
+      // Load user posts using search for consistency
+      this.postService.getUserPostsFromSearch(this.currentUser.username).subscribe({
         next: (posts) => {
           this.userPostsData = posts;
+          console.log(`Loaded ${posts.length} posts for current user via search`);
         },
         error: (error) => {
-          console.error('Error loading user posts:', error);
-          this.userPostsData = [];
+          // Fallback to direct endpoint
+          this.postService.getUserPosts(this.currentUser.username).subscribe({
+            next: (posts) => {
+              this.userPostsData = posts;
+              console.log(`Loaded ${posts.length} posts for current user via direct endpoint`);
+            },
+            error: () => {
+              this.userPostsData = [];
+            }
+          });
         }
       });
     }
@@ -943,6 +941,7 @@ export class DashboardComponent implements OnInit {
   onSearchInput() {
     if (!this.searchQuery.trim()) {
       this.searchResults = [];
+      this.selectedSearchUser = null;
       return;
     }
 
@@ -954,16 +953,27 @@ export class DashboardComponent implements OnInit {
     const query = this.searchQuery.trim();
     if (!query) return;
 
+    this.isSearching = true;
+
     // Search both users and posts
     Promise.all([
-      this.profileService.searchUsers(query).toPromise(),
-      this.postService.searchPosts(query).toPromise()
-    ]).then(([users, posts]) => {
+      this.profileService.searchUsers(query).toPromise().catch(() => []),
+      this.postService.searchPosts(query).toPromise().catch(() => [])
+    ]).then(([users, postsResponse]) => {
+      // Handle posts response - it might be a PageResponse object
+      let posts: any[] = [];
+      if (Array.isArray(postsResponse)) {
+        posts = postsResponse;
+      } else if (postsResponse && (postsResponse as any).content && Array.isArray((postsResponse as any).content)) {
+        posts = (postsResponse as any).content;
+      }
+
       this.searchResults = [
-        ...(users || []).map(user => ({ ...user, type: 'user' })),
-        ...(posts || []).map(post => ({ ...post, type: 'post' }))
+        ...(users || []).map((user: any) => ({ ...user, type: 'user' })),
+        ...posts.map((post: any) => ({ ...post, type: 'post' }))
       ];
       this.isSearching = false;
+      console.log('Search results:', this.searchResults);
     }).catch(error => {
       console.error('Search error:', error);
       this.searchResults = [];
@@ -1127,6 +1137,8 @@ export class DashboardComponent implements OnInit {
   loadNotifications() {
     console.log('🔔 Loading notifications for user:', this.currentUser?.username);
     console.log('🔔 Current user object:', this.currentUser);
+    console.log('🔔 Auth service current user:', this.authService.getCurrentUser());
+    console.log('🔔 Auth token:', this.authService.getToken());
 
     if (!this.currentUser) {
       console.error('❌ No current user found for loading notifications');
@@ -1155,6 +1167,7 @@ export class DashboardComponent implements OnInit {
         console.error('❌ Error loading notifications:', error);
         console.error('❌ Error details:', error.error);
         console.error('❌ Status:', error.status);
+        console.error('❌ URL:', error.url);
         this.notifications = [];
         this.unreadNotificationCount = 0;
       }
@@ -1217,54 +1230,53 @@ export class DashboardComponent implements OnInit {
   }
 
   loadSuggestedUsers() {
-    this.profileService.getAllUsers().subscribe({
+    this.profileService.getSuggestions().subscribe({
       next: (users) => {
-        const filteredUsers = users.filter(user => user.username !== this.currentUser?.username);
-
-        // Set default follow status and load actual status if authenticated
+        const filteredUsers = users.filter(user => 
+          user.username !== this.currentUser?.username && 
+          user.username !== this.profileUsername
+        );
+        
         const usersWithStatus: any[] = [];
         let processedCount = 0;
 
-        filteredUsers.forEach(user => {
-          user.followStatus = 'NOT_FOLLOWING';
-
-          if (this.currentUser) {
-            this.profileService.getFollowStatus(user.username).subscribe({
-              next: (response) => {
-                user.followStatus = response.status;
-                processedCount++;
-
-                // Only add users who are not already followed
-                if (user.followStatus === 'NOT_FOLLOWING') {
-                  usersWithStatus.push(user);
-                }
-
-                // Update suggestions when all users are processed
-                if (processedCount === filteredUsers.length) {
-                  this.suggestedUsers = usersWithStatus.slice(0, 10);
-                }
-              },
-              error: (error) => {
-                user.followStatus = 'NOT_FOLLOWING';
-                processedCount++;
-                usersWithStatus.push(user);
-
-                if (processedCount === filteredUsers.length) {
-                  this.suggestedUsers = usersWithStatus.slice(0, 10);
-                }
-              }
-            });
-          } else {
-            usersWithStatus.push(user);
-          }
-        });
-
-        if (!this.currentUser) {
-          this.suggestedUsers = usersWithStatus.slice(0, 10);
+        if (filteredUsers.length === 0) {
+          this.suggestedUsers = [];
+          this.showSuggestions = false;
+          return;
         }
+
+        filteredUsers.forEach(user => {
+          this.profileService.getFollowStatus(user.username).subscribe({
+            next: (response: any) => {
+              const isFollowing = typeof response === 'boolean' ? response : (response.status === 'ACCEPTED' || response.status === 'FOLLOWING');
+              processedCount++;
+
+              if (!isFollowing) {
+                user.followStatus = 'NOT_FOLLOWING';
+                usersWithStatus.push(user);
+              }
+
+              if (processedCount === filteredUsers.length) {
+                this.suggestedUsers = usersWithStatus;
+                this.showSuggestions = this.suggestedUsers.length > 0;
+              }
+            },
+            error: () => {
+              processedCount++;
+              user.followStatus = 'NOT_FOLLOWING';
+              usersWithStatus.push(user);
+              if (processedCount === filteredUsers.length) {
+                this.suggestedUsers = usersWithStatus;
+                this.showSuggestions = this.suggestedUsers.length > 0;
+              }
+            }
+          });
+        });
       },
       error: (error) => {
-        console.error('Error loading suggested users:', error);
+        this.suggestedUsers = [];
+        this.showSuggestions = false;
       }
     });
   }
@@ -1281,17 +1293,15 @@ export class DashboardComponent implements OnInit {
 
   removeFollower(follower: User) {
     console.log('Attempting to remove follower:', follower.username);
-    this.profileService.removeFollower(follower.username).subscribe({
-      next: (response) => {
-        console.log('Follower removed successfully:', response.message);
-        this.loadFollowers();
+    this.http.delete(`/api/follow/${this.currentUser.username}/remove-follower/${follower.username}`).subscribe({
+      next: () => {
+        console.log('Follower removed successfully');
+        this.followersList = this.followersList.filter(f => f.username !== follower.username);
+        this.followersCount = Math.max(0, this.followersCount - 1);
         this.loadUserProfile();
       },
       error: (error) => {
         console.error('Error removing follower:', error);
-        console.error('Error details:', error.error);
-        console.error('Status:', error.status);
-        console.error('URL:', error.url);
       }
     });
   }
@@ -1310,11 +1320,42 @@ export class DashboardComponent implements OnInit {
   }
 
   getPostResults() {
-    return this.searchResults.filter(result => result.type === 'post');
+    const allPosts = this.searchResults.filter(result => result.type === 'post');
+    
+    // If a specific user is selected, show only their posts
+    if (this.selectedSearchUser) {
+      return allPosts.filter(post => {
+        const authorName = typeof post.author === 'string' ? post.author : post.author?.username;
+        return authorName === this.selectedSearchUser;
+      });
+    }
+    
+    // Otherwise show all posts that match the search query
+    return allPosts.filter(post => {
+      const authorName = typeof post.author === 'string' ? post.author : post.author?.username;
+      return authorName && authorName.toLowerCase().includes(this.searchQuery.toLowerCase());
+    });
+  }
+
+  getPostResultsByUser(username: string) {
+    return this.searchResults.filter(result =>
+      result.type === 'post' &&
+      (result.author === username ||
+        (result.author && result.author.username === username))
+    );
+  }
+
+  viewUserPosts(username: string) {
+    // Set the selected user and switch to posts tab
+    this.selectedSearchUser = username;
+    this.searchActiveTab = 'posts';
   }
 
   setSearchTab(tab: string) {
     this.searchActiveTab = tab;
+    if (tab === 'users') {
+      this.selectedSearchUser = null;
+    }
   }
 
   dismissNotification(notification: Notification) {
@@ -1337,16 +1378,38 @@ export class DashboardComponent implements OnInit {
   }
 
   handleNotificationClick(notification: Notification) {
+    console.log('Notification clicked:', notification);
     this.markNotificationAsRead(notification);
 
-    if (notification.type === 'MESSAGE' && notification.fromUsername) {
-      // Navigate to chat tab and open conversation
+    if (notification.type === 'CHAT' && notification.actor) {
+      console.log('Opening chat with:', notification.actor);
+      this.setActiveTab('chat');
+      setTimeout(() => {
+        this.selectedChat = notification.actor!;
+        this.loadConversation(notification.actor!);
+        this.unreadCounts[notification.actor!] = 0;
+        this.chatService.markAsRead(notification.actor!).subscribe();
+      }, 200);
+    } else if (notification.type === 'MESSAGE' && notification.fromUsername) {
+      console.log('Opening chat with:', notification.fromUsername);
       this.setActiveTab('chat');
       setTimeout(() => {
         this.selectedChat = notification.fromUsername!;
         this.loadConversation(notification.fromUsername!);
         this.unreadCounts[notification.fromUsername!] = 0;
       }, 100);
+    } else if (notification.type === 'FOLLOW' && notification.actor) {
+      console.log('Opening profile of:', notification.actor);
+      this.viewUserProfile(notification.actor);
+    } else if (notification.type === 'LIKE' && notification.actor) {
+      console.log('Opening profile of user who liked:', notification.actor);
+      this.viewUserProfile(notification.actor);
+    } else if (notification.type === 'COMMENT' && notification.actor) {
+      console.log('Opening profile of user who commented:', notification.actor);
+      this.viewUserProfile(notification.actor);
+    } else if (notification.type === 'FOLLOW_REQUEST' && notification.actor) {
+      console.log('Opening profile of user who sent request:', notification.actor);
+      this.viewUserProfile(notification.actor);
     }
   }
 
@@ -1407,41 +1470,9 @@ export class DashboardComponent implements OnInit {
   }
 
   loadChatContacts() {
-    console.log('🔍 Loading chat contacts for user:', this.currentUser?.username);
-    console.log('🔍 Current user object:', this.currentUser);
-
-    if (!this.currentUser) {
-      console.error('❌ No current user found for loading chat contacts');
-      return;
-    }
-
-    this.chatService.getChatContacts().subscribe({
-      next: (contacts) => {
-        console.log('✅ Chat contacts loaded successfully:', contacts.length, 'contacts');
-        console.log('📋 Contacts list:', contacts);
-        this.contacts = contacts;
-
-        // Load unread counts for each contact
-        contacts.forEach(contact => {
-          this.chatService.getUnreadCount(contact).subscribe({
-            next: (count) => {
-              console.log(`📊 Unread count for ${contact}: ${count}`);
-              this.unreadCounts[contact] = count;
-            },
-            error: (error) => {
-              console.error(`❌ Error loading unread count for ${contact}:`, error);
-              this.unreadCounts[contact] = 0;
-            }
-          });
-        });
-      },
-      error: (error) => {
-        console.error('❌ Error loading chat contacts:', error);
-        console.error('❌ Error details:', error.error);
-        console.error('❌ Status:', error.status);
-        this.contacts = [];
-      }
-    });
+    this.contacts = [];
+    this.messages = {};
+    this.unreadCounts = {};
   }
 
   // New methods for enhanced UI functionality
@@ -1483,6 +1514,14 @@ export class DashboardComponent implements OnInit {
 
   trackByIndex(index: number, item: any): number {
     return index;
+  }
+
+  trackByMessage(index: number, message: any): string {
+    return message.content + message.timestamp;
+  }
+
+  getMessagesForChat(chatUser: string): any[] {
+    return this.messages[chatUser] || [];
   }
 
   removeSelectedFile() {
@@ -1548,6 +1587,68 @@ export class DashboardComponent implements OnInit {
     return this.userPosts.reduce((total, post) => total + (post.commentsCount || 0), 0);
   }
 
+  viewPostDetails(post: any) {
+    // Add the post to the main feed and switch to feed tab
+    const postExists = this.posts.find(p => p.id === post.id);
+    if (!postExists) {
+      this.posts.unshift(post);
+    }
+
+    // Clear search and switch to feed tab
+    this.searchQuery = '';
+    this.searchResults = [];
+    this.setActiveTab('feed');
+
+    // Scroll to the post after a short delay
+    setTimeout(() => {
+      const postElement = document.querySelector(`[data-post-id="${post.id}"]`);
+      if (postElement) {
+        postElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 100);
+  }
+
+  viewUserProfile(username: string) {
+    // Load the user's profile data
+    this.profileService.getProfile(username).subscribe({
+      next: (profile) => {
+        this.userProfile = profile;
+        this.profileName = profile.username;
+        this.profileUsername = profile.username;
+
+        // Load their stats
+        this.http.get<any>(`/api/follow/${username}/stats`).subscribe({
+          next: (stats) => {
+            this.followersCount = stats.followersCount || 0;
+            this.followingCount = stats.followingCount || 0;
+          },
+          error: () => {
+            this.followersCount = 0;
+            this.followingCount = 0;
+          }
+        });
+
+        // Load their posts
+        this.postService.getUserPosts(username).subscribe({
+          next: (posts) => {
+            this.userPostsData = posts;
+          },
+          error: () => {
+            this.userPostsData = [];
+          }
+        });
+
+        // Clear search and switch to profile tab
+        this.searchQuery = '';
+        this.searchResults = [];
+        this.setActiveTab('profile');
+      },
+      error: (error) => {
+        console.error('Error loading user profile:', error);
+      }
+    });
+  }
+
   getTotalShares(): number {
     return this.userPosts.reduce((total, post) => total + (post.sharesCount || 0), 0);
   }
@@ -1576,5 +1677,68 @@ export class DashboardComponent implements OnInit {
     });
 
     return activities.sort((a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 5);
+  }
+
+  handleIncomingMessage(message: any) {
+    console.log('📨 Processing WebSocket message:', message);
+    const sender = message.sender || message.senderUsername;
+    const receiver = message.receiver || message.receiverUsername;
+    const currentUser = this.currentUser?.username;
+
+    console.log('👤 Current user:', currentUser, 'Sender:', sender, 'Receiver:', receiver);
+
+    const chatPartner = sender === currentUser ? receiver : sender;
+    console.log('💬 Chat partner determined:', chatPartner);
+
+    if (!this.messages[chatPartner]) {
+      this.messages[chatPartner] = [];
+    }
+
+    const newMessage = {
+      sender: sender,
+      content: message.content,
+      timestamp: new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      messageType: sender === currentUser ? 'sent' : 'received'
+    };
+
+    console.log('✉️ Adding message to chat:', chatPartner, newMessage);
+    this.messages[chatPartner].push(newMessage);
+    this.messages = { ...this.messages };
+
+    if (!this.contacts.includes(chatPartner)) {
+      this.contacts = [chatPartner, ...this.contacts.filter(c => c !== chatPartner)];
+    }
+
+    console.log('🎯 Active tab:', this.activeTab, 'Selected chat:', this.selectedChat);
+    if (this.activeTab === 'chat' && this.selectedChat === chatPartner) {
+      console.log('✅ Message should appear in current chat');
+      this.chatService.markAsRead(chatPartner).subscribe();
+      this.chatService.reportPresence(chatPartner).subscribe();
+    } else {
+      this.unreadCounts[chatPartner] = (this.unreadCounts[chatPartner] || 0) + 1;
+      this.unreadChatCount++;
+    }
+  }
+
+  handleCommentUpdate(update: any) {
+    const { postId, comment } = update;
+    const post = this.posts.find(p => p.id === postId);
+    if (post && post.commentsList) {
+      post.commentsList.push(comment);
+      post.commentsCount = post.commentsList.length;
+      this.cdr.detectChanges();
+    }
+  }
+
+  ngAfterViewChecked() {
+    this.scrollToBottom();
+  }
+
+  private scrollToBottom(): void {
+    try {
+      if (this.chatMessagesContainer) {
+        this.chatMessagesContainer.nativeElement.scrollTop = this.chatMessagesContainer.nativeElement.scrollHeight;
+      }
+    } catch (err) { }
   }
 }

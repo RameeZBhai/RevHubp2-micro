@@ -1,94 +1,55 @@
 package com.revhub.follow.controller;
 
-import com.revhub.follow.model.Follow;
-import com.revhub.follow.repository.FollowRepository;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.http.ResponseEntity;
+import com.revhub.follow.service.FollowService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.annotation.Transactional;
-import java.util.*;
-import java.util.stream.Collectors;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/follow")
 public class FollowController {
 
     @Autowired
-    private FollowRepository followRepository;
+    private FollowService followService;
 
-    @Autowired
-    private com.revhub.follow.service.FollowProducer followProducer;
-
-    @PostMapping("/{userId}/follow/{targetUserId}")
-    public ResponseEntity<?> followUser(@PathVariable String userId, @PathVariable String targetUserId) {
-        // Check if already following
-        if (followRepository.existsByFollowerUsernameAndFollowingUsername(userId, targetUserId)) {
-            return ResponseEntity.ok(Map.of("message", "Already following"));
-        }
-
-        Follow follow = new Follow(userId, targetUserId);
-        followRepository.save(follow);
-
-        try {
-            followProducer.sendFollowEvent(userId, targetUserId);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        return ResponseEntity.ok(Map.of("message", "Follow request sent"));
+    @PostMapping("/{userId}/follow/{target}")
+    public ResponseEntity<Void> followUser(@PathVariable String userId, @PathVariable String target) {
+        followService.followUser(userId, target);
+        return ResponseEntity.ok().build();
     }
 
-    @DeleteMapping("/{userId}/unfollow/{targetUserId}")
-    @Transactional
-    public ResponseEntity<?> unfollowUser(@PathVariable String userId, @PathVariable String targetUserId) {
-        followRepository.deleteByFollowerUsernameAndFollowingUsername(userId, targetUserId);
-        return ResponseEntity.ok(Map.of("message", "Unfollowed successfully"));
+    @DeleteMapping("/{userId}/unfollow/{target}")
+    public ResponseEntity<Void> unfollowUser(@PathVariable String userId, @PathVariable String target) {
+        followService.unfollowUser(userId, target);
+        return ResponseEntity.ok().build();
     }
 
     @GetMapping("/{userId}/followers")
-    public ResponseEntity<?> getFollowers(@PathVariable String userId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
-        org.springframework.data.domain.Page<Follow> follows = followRepository.findByFollowingUsername(userId,
-                pageable);
-        List<String> followers = follows.stream()
-                .map(Follow::getFollowerUsername)
-                .collect(Collectors.toList());
-        return ResponseEntity.ok(followers);
+    public ResponseEntity<List<String>> getFollowers(@PathVariable String userId) {
+        return ResponseEntity.ok(followService.getFollowers(userId));
     }
 
     @GetMapping("/{userId}/following")
-    public ResponseEntity<?> getFollowing(@PathVariable String userId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(page, size);
-        org.springframework.data.domain.Page<Follow> follows = followRepository.findByFollowerUsername(userId,
-                pageable);
-        List<String> following = follows.stream()
-                .map(Follow::getFollowingUsername)
-                .collect(Collectors.toList());
-        return ResponseEntity.ok(following);
+    public ResponseEntity<List<String>> getFollowing(@PathVariable String userId) {
+        return ResponseEntity.ok(followService.getFollowing(userId));
     }
 
     @GetMapping("/{userId}/stats")
-    public ResponseEntity<?> getFollowStats(@PathVariable String userId) {
-        long followersCount = followRepository.countByFollowingUsername(userId);
-        long followingCount = followRepository.countByFollowerUsername(userId);
-        return ResponseEntity.ok(Map.of(
-                "followersCount", followersCount,
-                "followingCount", followingCount));
+    public ResponseEntity<Map<String, Long>> getFollowStats(@PathVariable String userId) {
+        return ResponseEntity.ok(followService.getFollowStats(userId));
     }
 
-    @GetMapping("/{userId}/status/{targetUserId}")
-    public ResponseEntity<?> getFollowStatus(@PathVariable String userId, @PathVariable String targetUserId) {
-        boolean isFollowing = followRepository.existsByFollowerUsernameAndFollowingUsername(userId, targetUserId);
-        String status = isFollowing ? "ACCEPTED" : "NOT_FOLLOWING";
-        return ResponseEntity.ok(Map.of("status", status));
+    @DeleteMapping("/{userId}/remove-follower/{follower}")
+    public ResponseEntity<Void> removeFollower(@PathVariable String userId, @PathVariable String follower) {
+        followService.unfollowUser(follower, userId);
+        return ResponseEntity.ok().build();
     }
 
-    @GetMapping("/health")
-    public ResponseEntity<?> health() {
-        return ResponseEntity.ok("Follow service is running");
+    @GetMapping("/{userId}/status/{target}")
+    public ResponseEntity<Boolean> getFollowStatus(@PathVariable String userId, @PathVariable String target) {
+        return ResponseEntity.ok(followService.getFollowStatus(userId, target));
     }
 }

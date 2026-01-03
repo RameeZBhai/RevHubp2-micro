@@ -15,7 +15,7 @@ public class SecurityConfig {
         http
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(authz -> authz
-                .requestMatchers("/health", "/actuator/**", "/chat/**", "/error").permitAll()
+                .requestMatchers("/health", "/actuator/**", "/chat/**", "/ws/**", "/error").permitAll()
                 .anyRequest().authenticated()
             );
         

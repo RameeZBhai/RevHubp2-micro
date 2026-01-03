@@ -27,19 +27,51 @@ export class ChatComponent implements OnInit {
     private chatService: ChatService,
     private authService: AuthService,
     private profileService: ProfileService
-  ) {}
+  ) { }
 
   ngOnInit() {
     this.currentUser = this.authService.getCurrentUser();
     this.loadChatContacts();
     this.loadFollowing();
-    
-    // Poll for new messages every 3 seconds when a chat is selected
-    setInterval(() => {
-      if (this.selectedChat) {
-        this.loadConversation(this.selectedChat);
+
+    // Listen for real-time messages via WebSocket
+    this.chatService.messages$.subscribe({
+      next: (message: ChatMessage) => {
+        console.log('Real-time message received in component:', message);
+
+        // Find if this message belongs to any of our loaded conversations
+        const partnerUsername = message.senderUsername.toLowerCase() === this.currentUser?.username?.toLowerCase()
+          ? message.receiverUsername
+          : message.senderUsername;
+
+        const chatKey = partnerUsername.toLowerCase();
+
+        // Initialize if doesn't exist
+        if (!this.messages[chatKey]) {
+          this.messages[chatKey] = [];
+        }
+
+        // Avoid duplicate messages (e.g., if we sent it and already added it locally)
+        const isDuplicate = this.messages[chatKey].some(m =>
+          m.id === message.id ||
+          (m.timestamp === message.timestamp && m.content === message.content && m.senderUsername === message.senderUsername)
+        );
+
+        if (!isDuplicate) {
+          this.messages[chatKey].push(message);
+
+          // If this is the currently selected chat, mark it as read
+          if (this.selectedChat?.toLowerCase() === chatKey) {
+            this.chatService.markAsRead(chatKey).subscribe();
+          }
+        }
+
+        // Update contacts list if it's a new contact
+        if (!this.contacts.some(c => c.toLowerCase() === chatKey)) {
+          this.contacts.unshift(partnerUsername);
+        }
       }
-    }, 3000);
+    });
   }
 
   loadChatContacts() {
@@ -73,8 +105,8 @@ export class ChatComponent implements OnInit {
       this.searchResults = [];
       return;
     }
-    
-    this.searchResults = this.followingList.filter(user => 
+
+    this.searchResults = this.followingList.filter(user =>
       user.username.toLowerCase().includes(this.searchQuery.toLowerCase())
     );
   }
@@ -84,7 +116,8 @@ export class ChatComponent implements OnInit {
     this.searchQuery = '';
     this.searchResults = [];
     this.loadConversation(user.username);
-    if (!this.contacts.includes(user.username)) {
+    this.chatService.reportPresence(user.username).subscribe();
+    if (!this.contacts.some(c => c.toLowerCase() === user.username.toLowerCase())) {
       this.contacts.unshift(user.username);
     }
   }
@@ -92,30 +125,40 @@ export class ChatComponent implements OnInit {
   selectChat(contact: string) {
     this.selectedChat = contact;
     this.loadConversation(contact);
+    this.chatService.reportPresence(contact).subscribe();
   }
 
   loadConversation(username: string) {
+    const chatKey = username.toLowerCase();
     this.chatService.getConversation(username).subscribe({
       next: (messages) => {
-        this.messages[username] = messages;
+        this.messages[chatKey] = messages;
         // Mark messages as read
         this.chatService.markAsRead(username).subscribe();
       },
       error: (error) => {
         console.error('Error loading conversation:', error);
-        this.messages[username] = [];
+        this.messages[chatKey] = [];
       }
     });
   }
 
   sendMessage() {
     if (this.newMessage.trim() && this.selectedChat) {
-      this.chatService.sendMessage(this.selectedChat, this.newMessage.trim()).subscribe({
+      const currentChat = this.selectedChat;
+      const chatKey = currentChat.toLowerCase();
+
+      this.chatService.sendMessage(currentChat, this.newMessage.trim()).subscribe({
         next: (message) => {
-          if (!this.messages[this.selectedChat!]) {
-            this.messages[this.selectedChat!] = [];
+          if (!this.messages[chatKey]) {
+            this.messages[chatKey] = [];
           }
-          this.messages[this.selectedChat!].push(message);
+          // The WebSocket receiver will also get this message if broadcasted, 
+          // but we add it here for immediate feedback. Duplicate check in ngOnInit handles the rest.
+          const isDuplicate = this.messages[chatKey].some(m => m.id === message.id);
+          if (!isDuplicate) {
+            this.messages[chatKey].push(message);
+          }
           this.newMessage = '';
         },
         error: (error) => {
@@ -127,5 +170,6 @@ export class ChatComponent implements OnInit {
 
   backToContacts() {
     this.selectedChat = null;
+    this.chatService.reportPresence(null).subscribe();
   }
 }

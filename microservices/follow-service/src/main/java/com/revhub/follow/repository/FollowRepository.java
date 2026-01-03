@@ -1,7 +1,8 @@
 package com.revhub.follow.repository;
 
-import com.revhub.follow.model.Follow;
+import com.revhub.follow.entity.Follow;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +21,7 @@ public interface FollowRepository extends JpaRepository<Follow, Long> {
 
     boolean existsByFollowerUsernameAndFollowingUsername(String followerUsername, String followingUsername);
 
+    @Modifying
     void deleteByFollowerUsernameAndFollowingUsername(String followerUsername, String followingUsername);
 
     long countByFollowerUsername(String followerUsername);

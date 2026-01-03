@@ -16,10 +16,17 @@ spring:
       host: localhost
       port: 8500
       discovery:
-        enabled: true
+    
         service-name: ${spring.application.name}
         health-check-path: /actuator/health
         health-check-interval: 10s
+        instance-id: ${spring.application.name}:${server.port}
+        ip-address: 127.0.0.1
+        prefer-ip-address: true
+        tags:
+          - posts
+          - content
+          - mongodb
   data:
     mongodb:
       uri: mongodb://localhost:27017/revhub_posts
@@ -46,10 +53,10 @@ management:
   endpoint:
     health:
       show-details: always
-  zipkin:
-    tracing:
-      endpoint: http://localhost:9411/api/v2/spans
-  tracing:
-    enabled: false
-    sampling:
-      probability: 1.0
+
+
+
+
+
+
+

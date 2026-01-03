@@ -1,4 +1,6 @@
-com\revhub\search\controller\UserSuggestion.class
 com\revhub\search\config\SecurityConfig.class
+com\revhub\search\service\SearchService.class
 com\revhub\search\controller\SearchController.class
+com\revhub\search\entity\SearchResult.class
+com\revhub\search\repository\SearchResultRepository.class
 com\revhub\search\SearchServiceApplication.class
